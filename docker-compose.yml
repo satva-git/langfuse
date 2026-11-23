@@ -9,6 +9,12 @@ services:
       context: .
       dockerfile: worker/Dockerfile
     restart: always
+    # Caps each container's log at 3 x 50 MB so a logging loop cannot fill the disk.
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     depends_on: &langfuse-depends-on
       postgres:
         condition: service_healthy
@@ -75,6 +81,9 @@ services:
       LANGFUSE_INGESTION_QUEUE_PROCESSING_CONCURRENCY: ${LANGFUSE_INGESTION_QUEUE_PROCESSING_CONCURRENCY:-8}
       LANGFUSE_TRACE_UPSERT_WORKER_CONCURRENCY: ${LANGFUSE_TRACE_UPSERT_WORKER_CONCURRENCY:-8}
       LANGFUSE_OTEL_INGESTION_QUEUE_PROCESSING_CONCURRENCY: ${LANGFUSE_OTEL_INGESTION_QUEUE_PROCESSING_CONCURRENCY:-3}
+      # Parallel insert threads for the per-minute events_full propagation job.
+      # The code default (8) is sized for a multi-core ClickHouse.
+      LANGFUSE_EVENT_PROPAGATION_MAX_INSERT_THREADS: ${LANGFUSE_EVENT_PROPAGATION_MAX_INSERT_THREADS:-2}
       LANGFUSE_TOKEN_COUNT_WORKER_POOL_SIZE: ${LANGFUSE_TOKEN_COUNT_WORKER_POOL_SIZE:-1}
       LANGFUSE_LOCAL_CACHE_MODEL_MATCH_ENABLED: ${LANGFUSE_LOCAL_CACHE_MODEL_MATCH_ENABLED:-true}
       LANGFUSE_LOCAL_CACHE_MODEL_MATCH_MAX: ${LANGFUSE_LOCAL_CACHE_MODEL_MATCH_MAX:-1000}
@@ -142,6 +151,7 @@ services:
       context: .
       dockerfile: web/Dockerfile
     restart: always
+    logging: *default-logging
     depends_on: *langfuse-depends-on
     ports:
       - 127.0.0.1:3000:3000
@@ -202,6 +212,7 @@ services:
   clickhouse:
     image: docker.io/clickhouse/clickhouse-server:25.12
     restart: always
+    logging: *default-logging
     user: "101:101"
     environment:
       CLICKHOUSE_DB: default
@@ -210,6 +221,36 @@ services:
     volumes:
       - langfuse_clickhouse_data:/var/lib/clickhouse
       - langfuse_clickhouse_logs:/var/log/clickhouse-server
+      # Coolify writes `content` to `source` on the host before starting the
+      # container. Plain `docker compose` does not support the `content` key.
+      # Smaller caches, quieter capped server logs, and no internal log tables
+      # except query_log (read by the worker's legacy API usage job).
+      - type: bind
+        source: ./clickhouse/config.d/langfuse-resource-tuning.xml
+        target: /etc/clickhouse-server/config.d/langfuse-resource-tuning.xml
+        read_only: true
+        content: |
+          <clickhouse>
+            <logger>
+              <level>warning</level>
+              <size>100M</size>
+              <count>3</count>
+            </logger>
+            <mark_cache_size>536870912</mark_cache_size>
+            <index_mark_cache_size>134217728</index_mark_cache_size>
+            <query_log>
+              <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>
+            </query_log>
+            <trace_log remove="1"/>
+            <text_log remove="1"/>
+            <metric_log remove="1"/>
+            <asynchronous_metric_log remove="1"/>
+            <processors_profile_log remove="1"/>
+            <part_log remove="1"/>
+            <query_metric_log remove="1"/>
+            <query_views_log remove="1"/>
+            <latency_log remove="1"/>
+          </clickhouse>
     ports:
       - 127.0.0.1:8123:8123
       - 127.0.0.1:9000:9000
@@ -230,6 +271,7 @@ services:
   minio:
     image: cgr.dev/chainguard/minio
     restart: always
+    logging: *default-logging
     entrypoint: sh
     # create the 'langfuse' bucket before starting the service
     command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
@@ -258,6 +300,7 @@ services:
   redis:
     image: docker.io/redis:7
     restart: always
+    logging: *default-logging
     # CHANGEME: row below to secure redis password
     command: >
       --requirepass ${REDIS_AUTH:-myredissecret}
@@ -282,6 +325,7 @@ services:
   postgres:
     image: docker.io/postgres:${POSTGRES_VERSION:-17}
     restart: always
+    logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 3s

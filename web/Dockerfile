@@ -141,7 +141,12 @@ ENV NEXT_MANUAL_SIG_HANDLE true
 # set the CI flag to true to get CI specific logs
 ENV CI true
 
-RUN NODE_OPTIONS='--max-old-space-size-percentage=75' turbo run build --filter=web...
+# The heap is a fixed size because `docker build` runs outside any container
+# memory limit, so a percentage would be taken of the whole host's RAM.
+# The cache mount keeps Turbopack's build cache between builds without adding
+# it to the image.
+RUN --mount=type=cache,id=langfuse-web-next-cache,target=/app/web/.next/cache \
+    NODE_OPTIONS='--max-old-space-size=8192' turbo run build --filter=web...
 
 # Production image, copy all the files and run next
 FROM --platform=${TARGETPLATFORM:-linux/amd64} runtime-base AS runner
