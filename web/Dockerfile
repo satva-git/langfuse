@@ -143,10 +143,12 @@ ENV CI true
 
 # The heap is a fixed size because `docker build` runs outside any container
 # memory limit, so a percentage would be taken of the whole host's RAM.
-# The cache mount keeps Turbopack's build cache between builds without adding
-# it to the image.
-RUN --mount=type=cache,id=langfuse-web-next-cache,target=/app/web/.next/cache \
-    NODE_OPTIONS='--max-old-space-size=8192' turbo run build --filter=web...
+# 12 GB matches what 75% gives on a 16 GB build machine.
+# The cache mount keeps Turbopack's build cache (.next/cache/turbopack) between
+# builds without adding it to the image; `locked` stops two concurrent builds
+# from writing the same cache at once.
+RUN --mount=type=cache,id=langfuse-web-next-cache,target=/app/web/.next/cache,sharing=locked \
+    NODE_OPTIONS='--max-old-space-size=12288' turbo run build --filter=web...
 
 # Production image, copy all the files and run next
 FROM --platform=${TARGETPLATFORM:-linux/amd64} runtime-base AS runner
