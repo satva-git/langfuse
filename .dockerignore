@@ -12,6 +12,8 @@ README.md
 **/dist
 **/*.tsbuildinfo
 .git
+.env*
+**/.env*
 **/node_modules
 ai-gateway/target
 packages/native/target

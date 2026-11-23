@@ -1,0 +1,93 @@
+name: Build images (feasibility test)
+
+# Builds the web and worker images on GitHub-hosted runners to check that they
+# fit the runner's memory and disk. Nothing is pushed or deployed.
+on:
+  push:
+    branches: [ci/github-build-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [web, worker]
+    steps:
+      - name: Runner specs (before cleanup)
+        run: |
+          nproc
+          free -h
+          df -h /
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Disk after cleanup
+        run: df -h /
+
+      - name: Start resource sampler
+        run: |
+          nohup bash -c 'while true; do
+            echo "$(date +%T) $(free -m | awk "/Mem:/{print \$3}") $(df -m / | awk "NR==2{print \$3}")" >> /tmp/usage.log
+            sleep 5
+          done' > /dev/null 2>&1 &
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.service }} image
+        id: build
+        run: |
+          set -o pipefail
+          start=$(date +%s)
+          docker buildx build \
+            --file ${{ matrix.service }}/Dockerfile \
+            --tag langfuse-${{ matrix.service }}:test \
+            --load \
+            --progress plain \
+            . 2>&1 | tail -n 200
+          echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+
+      - name: Inspect image
+        if: always()
+        run: |
+          docker image ls langfuse-${{ matrix.service }}:test
+          echo "--- .env files inside the image (expected: none) ---"
+          docker run --rm --entrypoint sh langfuse-${{ matrix.service }}:test \
+            -c 'find / -name ".env*" -not -path "/proc/*" -not -path "/sys/*" 2>/dev/null' || true
+
+      - name: Summary
+        if: always()
+        run: |
+          peak_mem=$(awk 'BEGIN{m=0}{if($2>m)m=$2}END{print m}' /tmp/usage.log)
+          peak_disk=$(awk 'BEGIN{m=0}{if($3>m)m=$3}END{print m}' /tmp/usage.log)
+          size=$(docker image inspect langfuse-${{ matrix.service }}:test --format '{{.Size}}' 2>/dev/null || echo 0)
+          {
+            echo "### ${{ matrix.service }}"
+            echo "| Metric | Value |"
+            echo "|---|---|"
+            echo "| Build result | ${{ steps.build.outcome }} |"
+            echo "| Build time | ${{ steps.build.outputs.seconds }} s |"
+            echo "| Peak memory used (runner) | ${peak_mem} MiB of $(free -m | awk '/Mem:/{print $2}') MiB |"
+            echo "| Peak disk used (/) | ${peak_disk} MiB |"
+            echo "| Image size | $(( size / 1024 / 1024 )) MiB |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
