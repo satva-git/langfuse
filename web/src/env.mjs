@@ -72,6 +72,19 @@ export const env = createEnv({
               .filter(Boolean)
           : [],
       ),
+    // Comma-separated project public keys (pk-lf-...) allowed to use the MCP
+    // endpoint. Empty or unset allows every valid project key.
+    LANGFUSE_MCP_ALLOWED_PUBLIC_KEYS: z
+      .string()
+      .optional()
+      .transform((val) =>
+        val
+          ? val
+              .split(",")
+              .map((key) => key.trim())
+              .filter(Boolean)
+          : [],
+      ),
     NEXTAUTH_COOKIE_DOMAIN: z.string().optional(),
     // Optional suffix appended to the auth cookie NAMES (e.g. ".pr-1234" ->
     // "__Secure-next-auth.session-token.pr-1234"). Lets multiple Langfuse
@@ -775,6 +788,8 @@ export const env = createEnv({
     NEXTAUTH_COOKIE_NAME_SUFFIX: process.env.NEXTAUTH_COOKIE_NAME_SUFFIX,
     NEXTAUTH_URL: process.env.NEXTAUTH_URL,
     LANGFUSE_MCP_ALLOWED_HOSTS: process.env.LANGFUSE_MCP_ALLOWED_HOSTS,
+    LANGFUSE_MCP_ALLOWED_PUBLIC_KEYS:
+      process.env.LANGFUSE_MCP_ALLOWED_PUBLIC_KEYS,
     NEXT_PUBLIC_LANGFUSE_CLOUD_REGION:
       process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
     NEXT_PUBLIC_LANGFUSE_BLOB_EXPORT_CUTOFF:

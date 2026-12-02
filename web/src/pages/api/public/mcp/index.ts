@@ -42,6 +42,7 @@ import {
   shadowAuth,
   __dangerouslySkipAuthz,
 } from "@/src/features/public-api/server";
+import { env } from "@/src/env.mjs";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 
@@ -100,6 +101,12 @@ export default async function handler(
         "Access denied: MCP requires project-scoped API keys with BasicAuth",
       );
     }
+
+    assertMcpPublicKeyAllowed({
+      publicKey: scope.publicKey,
+      isInAppAgentKey: scope.isInAppAgentKey,
+      allowedPublicKeys: env.LANGFUSE_MCP_ALLOWED_PUBLIC_KEYS,
+    });
 
     addUserToSpan({
       apiKeyId: scope.apiKeyId,
@@ -197,6 +204,31 @@ export default async function handler(
         code: mcpError.code,
       });
     }
+  }
+}
+
+/**
+ * Rejects project API keys that are not on LANGFUSE_MCP_ALLOWED_PUBLIC_KEYS.
+ * An empty allowlist allows every key. In-app agent keys are always allowed,
+ * since the in-app agent reaches its tools through this endpoint.
+ */
+export function assertMcpPublicKeyAllowed({
+  publicKey,
+  isInAppAgentKey,
+  allowedPublicKeys,
+}: {
+  publicKey: string | undefined;
+  isInAppAgentKey: boolean | undefined;
+  allowedPublicKeys: string[];
+}): void {
+  if (allowedPublicKeys.length === 0 || isInAppAgentKey === true) {
+    return;
+  }
+
+  if (!publicKey || !allowedPublicKeys.includes(publicKey)) {
+    throw new ForbiddenError(
+      "Access denied: this API key is not allowed to use the MCP endpoint",
+    );
   }
 }
 

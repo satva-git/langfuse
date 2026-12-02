@@ -164,6 +164,9 @@ services:
       # Hostnames allowed to reach the MCP endpoint, beyond NEXTAUTH_URL's own
       # host. Required when the worker uses LANGFUSE_MCP_BASE_URL.
       LANGFUSE_MCP_ALLOWED_HOSTS: ${LANGFUSE_MCP_ALLOWED_HOSTS:-}
+      # Project public keys (pk-lf-..., comma-separated) allowed to use the MCP
+      # endpoint. Unset/empty allows every valid project key.
+      LANGFUSE_MCP_ALLOWED_PUBLIC_KEYS: ${LANGFUSE_MCP_ALLOWED_PUBLIC_KEYS:-}
       # In-app agent settings.
       LANGFUSE_IN_APP_AGENT_MAX_ACTIVE_RUNS_PER_USER: ${LANGFUSE_IN_APP_AGENT_MAX_ACTIVE_RUNS_PER_USER:-}
       LANGFUSE_IN_APP_AGENT_MAX_ACTIVE_RUNS_PER_ORG: ${LANGFUSE_IN_APP_AGENT_MAX_ACTIVE_RUNS_PER_ORG:-}

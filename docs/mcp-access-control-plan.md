@@ -1,6 +1,7 @@
 # MCP Access Control Plan
 
-Status: **Plan only. Nothing implemented.** (drafted 2026-12-02)
+Status: **Phase 1 implemented** (`assertMcpPublicKeyAllowed` in
+`web/src/pages/api/public/mcp/index.ts`). Phase 2 is a plan only. (drafted 2026-12-02)
 
 ## Problem
 
