@@ -203,6 +203,35 @@ services:
     image: docker.io/clickhouse/clickhouse-server:25.12
     restart: always
     user: "101:101"
+    # Cap ClickHouse's own diagnostic log tables (system.*_log). With the stock
+    # config they have no TTL and grew to ~114 GB, filling the disk on
+    # 2026-12-02. The override is written at startup (instead of bind-mounting
+    # a file) because Coolify deploys only this compose file, not the repo.
+    # Disabled: trace_log, text_log, opentelemetry_span_log (not used by Langfuse).
+    # Kept with 7-day TTL: the remaining log tables.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        cat > /etc/clickhouse-server/config.d/zz-system-log-retention.xml <<'XML'
+        <clickhouse>
+          <trace_log remove="1"/>
+          <text_log remove="1"/>
+          <opentelemetry_span_log remove="1"/>
+          <query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>
+          <query_thread_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_thread_log>
+          <query_views_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_views_log>
+          <query_metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_metric_log>
+          <part_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></part_log>
+          <metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></metric_log>
+          <asynchronous_metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></asynchronous_metric_log>
+          <error_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></error_log>
+          <processors_profile_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></processors_profile_log>
+          <background_schedule_pool_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></background_schedule_pool_log>
+          <asynchronous_insert_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></asynchronous_insert_log>
+        </clickhouse>
+        XML
+        exec /entrypoint.sh
     environment:
       CLICKHOUSE_DB: default
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:-clickhouse}
